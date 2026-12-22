@@ -1,7 +1,7 @@
 // Two-client PvP verification against a live server (`bun run tests/duel.ts [url]`).
 // A drops at a house, loots a gun, shoots B; B stays still. Verifies bullet damage, death, kill credit.
 
-import { PROTOCOL_VERSION, createPlayerViewState, encodeCmd, decodeTickFrame, qAng, type LootRec, type OwnState, type SnapshotData } from '../src/shared/protocol';
+import { PROTOCOL_VERSION, createPlayerViewState, encodeCmd, encodePing, decodeTickFrame, qAng, type LootRec, type OwnState, type SnapshotData } from '../src/shared/protocol';
 import { CMD_MS, GUNS, ST_ACTIVE, ST_DEAD } from '../src/shared/config';
 import { getMap } from '../src/shared/mapgen';
 import { WalkGrid } from '../src/server/path';
@@ -13,6 +13,27 @@ const map = getMap();
 const walk = new WalkGrid(map);
 
 function log(...a: unknown[]): void { console.log('[duel]', ...a); }
+
+const fillers: WebSocket[] = [];
+
+/** Idle human sockets keep the 16-actor lobby bot-free (no bots at 16+ humans). */
+function openDummy(name: string, token: string): Promise<WebSocket> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${wsBase}/ws?room=${room}`);
+    const timer = setTimeout(() => reject(new Error(`filler ${name} hello timeout`)), 8000);
+    ws.addEventListener('open', () => {
+      ws.send(JSON.stringify({ t: 'hello', name, token, v: PROTOCOL_VERSION, wait: false }));
+    });
+    ws.addEventListener('message', (ev) => {
+      if (typeof ev.data !== 'string') return;
+      try {
+        const m = JSON.parse(ev.data) as { t?: string };
+        if (m.t === 'welcome') { clearTimeout(timer); resolve(ws); }
+      } catch { /* ignore */ }
+    });
+    ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error(`filler ${name} ws error`)); });
+  });
+}
 
 class Client {
   name: string;
@@ -133,16 +154,29 @@ async function followPath(c: Client, tx: number, ty: number, stopDist: number): 
 
 let a: Client | null = null;
 let b: Client | null = null;
+let pinger: ReturnType<typeof setInterval> | null = null;
 let failed = false;
 try {
   log('room', room);
+  const gunSpot = map.lootSpots.find((s) => s.pool === 'military' && s.g)!;
+
+  // Fill the other 14 human seats far from the gun spot so no bots spawn to interfere.
+  const spots: { x: number; y: number }[] = [];
+  for (const gx of [350, 1800, 3000, 4200, 5650]) for (const gy of [350, 1800, 3000, 4200, 5650]) spots.push({ x: gx, y: gy });
+  const farSpots = spots.toSorted((p, q) => Math.hypot(q.x - gunSpot.x, q.y - gunSpot.y) - Math.hypot(p.x - gunSpot.x, p.y - gunSpot.y));
+  for (let i = 0; i < 14; i++) fillers.push(await openDummy(`Filler${i}`, `duel_fill_${i}_${room}`));
   a = new Client('DuelistA');
   b = new Client('DuelistB');
   await waitFor(() => a!.id > 0 && b!.id > 0, 5000, 'welcome');
   a.start(); b.start();
+  pinger = setInterval(() => {
+    const ping = encodePing(Date.now() & 0xffffffff);
+    for (const ws of fillers) if (ws.readyState === 1) ws.send(ping);
+  }, 8000);
+  // Every human must be in the lobby before any drop locks in, or the match starts with bots.
+  for (let i = 0; i < 14; i++) fillers[i]!.send(JSON.stringify({ t: 'drop', x: farSpots[i]!.x, y: farSpots[i]!.y }));
   // Both drop on the military base's guaranteed Tier 3 gun spot; landing jitter separates them
   // slightly. (Other buildings only hold a gun when selected by the per-match loot quota.)
-  const gunSpot = map.lootSpots.find((s) => s.pool === 'military' && s.g)!;
   a.drop(gunSpot.x, gunSpot.y);
   b.drop(gunSpot.x + 30, gunSpot.y + 30);
   await waitFor(() => a!.own?.state === ST_ACTIVE && b!.own?.state === ST_ACTIVE, 25000, 'both players active');
@@ -215,8 +249,10 @@ try {
     if (b?.own) log('B:', JSON.stringify({ state: b.own.state, hp: b.own.hp, x: b.own.x, y: b.own.y }));
   } catch { /* ignore */ }
 } finally {
+  if (pinger) clearInterval(pinger);
   a?.stop(); b?.stop();
   try { a?.ws.close(); b?.ws.close(); } catch { /* ignore */ }
+  for (const ws of fillers) { try { ws.close(); } catch { /* ignore */ } }
   await sleep(200);
   process.exit(failed ? 1 : 0);
 }
