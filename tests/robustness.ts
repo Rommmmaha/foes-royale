@@ -8,7 +8,6 @@
 
 import { createPlayerViewState, encodeCmd, decodeSnapshot, PROTOCOL_VERSION, type SnapshotData } from '../src/shared/protocol';
 import { CMD_MS, DROP_MS, MP_PLAYING, ST_ACTIVE } from '../src/shared/config';
-import { getMap } from '../src/shared/mapgen';
 
 const base = (process.argv[2] ?? 'http://127.0.0.1:8787').replace(/\/$/, '');
 const wsBase = base.replace(/^http/, 'ws');
@@ -125,8 +124,8 @@ class Client {
   a.send({ t: 'hello', name: 'Reconnector', token, v: PROTOCOL_VERSION });
   a.startCommands();
   await waitFor(() => a.helloed, 5000, 'welcome');
-  const house = getMap().hotspots[2];
-  a.send({ t: 'drop', x: house.x, y: house.y });
+  // Open field far from every bot drop hotspot, so bots cannot shove or attack during the grace window.
+  a.send({ t: 'drop', x: 4500, y: 1500 });
   await waitFor(() => a.snap?.own.state === ST_ACTIVE && a.phase === MP_PLAYING, 45000, 'landing');
   await sleep(DROP_MS > 0 ? 300 : 0);
   const before = a.snap!.own;

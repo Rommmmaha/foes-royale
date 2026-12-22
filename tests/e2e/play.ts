@@ -394,8 +394,17 @@ try {
   await shot('09-reloading');
   if (st.reloadMs <= 0) throw new Error('reload did not start');
   if (castHidden) throw new Error('cast bar not visible while reloading');
-  await page.waitForFunction(() => { const o = (window as any).__foes.own; return o && o.reloadMs === 0; }, undefined, { timeout: 6000 });
-  await sleep(300);
+  await page.waitForFunction(
+    ({ slot, minMag }) => {
+      const o = (window as any).__foes?.own;
+      if (!o) return false;
+      const mag = slot === 1 ? o.mag1 : o.mag2;
+      return o.reloadMs === 0 && mag > minMag;
+    },
+    { slot: st.w1 ? 1 : 2, minMag: magAfter },
+    { timeout: 8000 },
+  );
+  await sleep(150);
   st = (await state())!;
   const magAfterReload = st.w1 ? st.mag1 : st.mag2;
   console.log(`reloaded: mag ${magAfter} -> ${magAfterReload} (mag size ${gunDef.mag})`);
