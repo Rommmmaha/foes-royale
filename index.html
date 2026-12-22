@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Foes Royale — 2D Battle Royale</title>
+  <meta name="description" content="A fast, free 2D battle royale in your browser. Drop in, loot up, outlast the storm, and be the last one standing." />
+  <meta name="theme-color" content="#768F5A" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preload" as="font" type="font/woff2" href="/fonts/SairaSemiCondensed-ExtraBold.woff2" crossorigin />
+</head>
+<body>
+  <canvas id="game" aria-label="Game world" tabindex="-1"></canvas>
+  <div id="world-light" aria-hidden="true"></div>
+  <div id="game-vignette" aria-hidden="true"></div>
+  <div id="vignette" aria-hidden="true"></div>
+
+  <!-- ============ In-game HUD ============ -->
+  <div id="hud" class="hidden">
+    <div class="hud-minimap">
+      <canvas id="minimap" width="240" height="240" aria-label="Minimap"></canvas>
+      <div class="hud-zone-line">
+        <span id="zone-timer" class="hud-zone-timer">00:00</span>
+        <span id="zone-text" class="sr-only">Zone</span>
+        <span id="zone-progress" class="sr-only"></span>
+      </div>
+      <div class="room-tag" id="room-tag"></div>
+    </div>
+
+    <div class="hud-topcenter">
+      <div id="round-timer" class="round-timer hidden"></div>
+      <div id="kill-banner" class="kill-banner hidden" aria-live="polite">
+        <div id="kill-banner-title" class="kill-banner-title"></div>
+        <div id="kill-banner-sub" class="kill-banner-sub"></div>
+      </div>
+      <div id="toast-wrap" class="toast-wrap" aria-live="polite"></div>
+    </div>
+
+    <div class="hud-topright">
+      <div class="hud-counters">
+        <div class="hud-chip" id="kill-chip" title="Your kills this match"><span class="hud-chip-label" id="kill-label">Kills</span><strong id="kill-count">0</strong></div>
+        <div class="hud-chip" id="alive-chip" title="Players still standing"><span class="hud-chip-label">Alive</span><strong id="alive-count">0</strong></div>
+      </div>
+      <div id="killfeed" class="killfeed" aria-live="polite" aria-label="Global kill feed"></div>
+      <span id="total-count" class="sr-only">0</span>
+    </div>
+
+    <div class="hud-bottomleft">
+      <div class="weapons" id="weapons" role="group" aria-label="Weapons">
+        <button class="wslot" data-slot="1" type="button" aria-pressed="false" title="Weapon slot 1 (1)">
+          <span class="wkey sr-only">1</span>
+          <canvas class="wicon" width="128" height="128" aria-hidden="true"></canvas>
+          <span class="wname sr-only">Empty</span>
+        </button>
+        <button class="wslot" data-slot="2" type="button" aria-pressed="false" title="Weapon slot 2 (2)">
+          <span class="wkey sr-only">2</span>
+          <canvas class="wicon" width="128" height="128" aria-hidden="true"></canvas>
+          <span class="wname sr-only">Empty</span>
+        </button>
+        <button class="wslot" data-slot="3" type="button" aria-pressed="false" title="Weapon slot 3 (3)">
+          <span class="wkey sr-only">3</span>
+          <canvas class="wicon" width="128" height="128" aria-hidden="true"></canvas>
+          <span class="wname sr-only">Empty</span>
+        </button>
+        <button class="wslot wslot-bag hidden" id="wslot-4" data-slot="4" type="button" aria-pressed="false" title="Weapon slot 4 (4 — needs a Bag)">
+          <span class="wkey sr-only">4</span>
+          <canvas class="wicon" width="128" height="128" aria-hidden="true"></canvas>
+          <span class="wname sr-only">Bag slot</span>
+        </button>
+        <button class="wslot wslot-fists" data-slot="0" type="button" aria-pressed="false" title="Fists (5 / Q)">
+          <span class="wkey sr-only">5</span>
+          <canvas class="wicon" width="128" height="128" aria-hidden="true"></canvas>
+          <span class="wname sr-only">Fists</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="hud-bottomcenter">
+      <div id="prompt" class="prompt hidden" role="status" aria-live="polite">
+        <span class="prompt-lead">press</span> <kbd id="prompt-key">E</kbd> <span id="prompt-text"></span>
+      </div>
+      <div class="effects" role="group" aria-label="Healers">
+        <button class="med-btn effect-btn" id="med-stim" type="button" title="Stim: +20 HP (Z)">
+          <kbd class="sr-only">Z</kbd>
+          <svg class="med-ico" viewBox="0 0 48 48" aria-hidden="true"><g transform="rotate(-28 24 24)"><rect x="5" y="19" width="5" height="10" rx="2" fill="#fff" stroke="#454545" stroke-width="3"/><rect x="10" y="17" width="21" height="14" rx="4" fill="#fff" stroke="#454545" stroke-width="3"/><rect x="13" y="20" width="10" height="8" rx="1.6" fill="#e3b23c"/><rect x="30" y="18.5" width="8" height="11" rx="2.6" fill="#fff" stroke="#454545" stroke-width="3"/><path d="M38 24h7" stroke="#454545" stroke-width="4" stroke-linecap="round"/><path d="M38 24h7" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></g></svg>
+          <span class="med-key" aria-hidden="true">Z</span>
+          <span class="med-count" id="stim-count">0</span>
+        </button>
+        <button class="med-btn effect-btn" id="med-medkit" type="button" title="Medkit: +40 HP (X)">
+          <kbd class="sr-only">X</kbd>
+          <svg class="med-ico" viewBox="0 0 48 48" aria-hidden="true"><path d="M16 5h16a4 4 0 0 1 4 4v6H12V9a4 4 0 0 1 4-4z" fill="#fff" stroke="#454545" stroke-width="3" stroke-linejoin="round"/><path d="M8 12h32a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4z" fill="#fff" stroke="#454545" stroke-width="3" stroke-linejoin="round"/><path d="M24 40C22.3 40 11 32.5 11 24.8C11 20.4 14.2 17 18.6 17C21.1 17 23.1 18.2 24 20.1C24.9 18.2 26.9 17 29.4 17C33.8 17 37 20.4 37 24.8C37 32.5 25.7 40 24 40Z" fill="#4fae86" stroke="#454545" stroke-width="2.4" stroke-linejoin="round"/></svg>
+          <span class="med-key" aria-hidden="true">X</span>
+          <span class="med-count" id="medkit-count">0</span>
+        </button>
+        <button class="med-btn effect-btn" id="med-regen" type="button" title="Regen drip: +50 HP over 5 s (C)">
+          <kbd class="sr-only">C</kbd>
+          <svg class="med-ico" viewBox="0 0 48 48" aria-hidden="true"><rect x="13" y="5" width="22" height="24" rx="5" fill="#fff" stroke="#454545" stroke-width="3"/><path d="M24 10v13M17.5 16.5h13" stroke="#63b3c7" stroke-width="4" stroke-linecap="round"/><rect x="20" y="29" width="8" height="5" rx="1.6" fill="#fff" stroke="#454545" stroke-width="2.6"/><path d="M24 35c3.2 3 4.6 5.3 4.6 7.6a4.6 4.6 0 0 1-9.2 0c0-2.3 1.4-4.6 4.6-7.6z" fill="#d9eef5" stroke="#454545" stroke-width="2.6" stroke-linejoin="round"/></svg>
+          <span class="med-key" aria-hidden="true">C</span>
+          <span class="med-count" id="regen-count">0</span>
+        </button>
+      </div>
+      <div id="cast-bar" class="cast-bar hidden" role="progressbar" aria-label="Reload or heal progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="cast-fill"></i><span id="cast-label"></span></div>
+      <div class="stamina-bar" id="stamina-bar" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" title="Stamina — sprinting drains it; release Shift at 0 to recover">
+        <i id="stamina-fill"></i>
+        <span id="stamina-text" class="sr-only">100</span>
+      </div>
+    </div>
+
+    <div class="hud-bottomright">
+      <div id="ammo-box" class="ammo-box"><span id="ammo-text">0 Ammo</span><span id="ammo-mag" class="sr-only"></span><span id="ammo-res" class="sr-only"></span><span id="ammo-type" class="sr-only"></span></div>
+      <button id="btn-exit-lobby" class="end-button hidden" type="button">Exit to Lobby</button>
+      <ol id="lb-list" class="sr-only"></ol>
+    </div>
+
+    <div id="spectate-bar" class="spectate-bar hidden" aria-live="polite">
+      <span id="spectate-text">Spectating</span>
+      <button id="btn-skip" class="end-button btn-skip hidden" type="button">Skip bots</button>
+    </div>
+  </div>
+
+  <!-- Sound / admin controls: top-right on the landing page, vertical column beside the radar in play -->
+  <div id="top-controls" class="landing-mode">
+    <button id="btn-sound" class="icon-btn" type="button" title="Toggle sound (M)" aria-label="Toggle sound">
+      <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path id="sound-waves" d="M16 8.5a5 5 0 0 1 0 7M18.6 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <button id="btn-admin" class="icon-btn admin-btn" type="button" title="Admin mode" aria-label="Admin mode" aria-pressed="false" aria-controls="admin-panel">
+      <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
+        <path d="M16 2.5 27 6.6v8.1c0 6.4-4.4 11.4-11 14.3C9.4 26.1 5 21.1 5 14.7V6.6L16 2.5z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/>
+        <circle cx="16" cy="14.4" r="2.9" fill="none" stroke="currentColor" stroke-width="2.4"/>
+        <path d="M16 8.7v2.1M16 18v2.1M10.3 14.4h2.1M19.6 14.4h2.1M12 10.3l1.5 1.5M18.5 16.9l1.5 1.5M20 10.3l-1.5 1.5M13.5 16.9 12 18.4" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <button id="btn-profile" class="icon-btn profile-btn" type="button" title="Performance profiler" aria-label="Performance profiler" aria-pressed="false">
+      <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.6"/><circle class="profile-rec-dot" cx="12" cy="12" r="3.6" fill="currentColor"/></svg>
+    </button>
+  </div>
+  <div id="admin-panel" class="admin-panel hidden" role="dialog" aria-label="Admin mode">
+    <form id="admin-form" class="admin-form" autocomplete="off">
+      <label class="sr-only" for="admin-password">Admin password</label>
+      <input id="admin-password" class="admin-input" type="password" placeholder="Admin password" maxlength="32" spellcheck="false" autocomplete="off" />
+      <button class="admin-submit" type="submit">OK</button>
+    </form>
+    <div id="admin-active" class="admin-active hidden">
+      <span>Admin mode on</span>
+      <button id="btn-admin-off" class="admin-submit" type="button">Turn off</button>
+      <button id="btn-admin-invuln" class="admin-submit" type="button" aria-pressed="false">Invulnerable: off</button>
+      <div class="admin-row">
+        <span class="admin-zoom-label">Zoom <span id="admin-zoom">100%</span></span>
+        <button id="btn-admin-zoom-out" class="admin-submit admin-icon" type="button" title="Zoom out" aria-label="Zoom out">-</button>
+        <button id="btn-admin-zoom-in" class="admin-submit admin-icon" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+        <button id="btn-admin-zoom-reset" class="admin-submit admin-icon" type="button" title="Reset to normal view" aria-label="Reset zoom to normal view">0</button>
+      </div>
+      <div class="admin-tools">
+        <button id="btn-admin-kit" class="admin-submit" type="button" title="Give Bag, four guns, full ammo and heals">Give kit</button>
+        <button id="btn-admin-refill" class="admin-submit" type="button" title="Restore HP, armor, ammo and heals">Refill</button>
+        <button id="btn-admin-tp" class="admin-submit" type="button" title="Close this panel, then click the map to teleport">Teleport</button>
+        <button id="btn-admin-storm" class="admin-submit" type="button" title="Skip the current storm wait or shrink">Next storm</button>
+      </div>
+    </div>
+    <div id="admin-hint" class="admin-hint hidden">All players visible · zoom 0.15×–3× · Teleport waits for a map click</div>
+    <div id="admin-error" class="admin-error" role="status"></div>
+  </div>
+
+  <!-- ============ Landing / Main menu ============ -->
+  <div id="landing" class="overlay landing">
+    <div class="landing-shade"></div>
+    <div id="landing-status" class="menu-status">waiting for players</div>
+    <main class="menu-wrap">
+      <h1 class="game-name">FOES ROYALE</h1>
+      <div class="menu-row">
+        <section class="menu-card button-card" aria-label="Play and customize">
+          <form id="play-form" class="play-form" autocomplete="off">
+            <div id="nameInputParent" class="name-input-parent">
+              <label class="sr-only" for="team-input">Clan tag (max 5 characters)</label>
+              <input id="team-input" class="team-input" type="text" maxlength="5" placeholder="Clan" spellcheck="false" autocapitalize="characters" autocomplete="off" aria-label="Clan tag (max 5 characters)" />
+              <label class="sr-only" for="name-input">Your name</label>
+              <input id="name-input" class="name-input" type="text" maxlength="14" placeholder="Enter Name" spellcheck="false" autocapitalize="off" />
+              <button id="btn-play" class="go-button" type="submit" title="Drop in" aria-label="Drop in">
+                <span class="sr-only">Drop in</span>
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
+          </form>
+
+          <section id="character-card" class="character-card" aria-label="Character customize">
+            <div class="skin-head">
+              <h2>Customize</h2>
+              <span>Character</span>
+            </div>
+            <div class="skin-body">
+              <canvas id="skin-preview" class="skin-preview" width="360" height="360" aria-label="Character preview"></canvas>
+              <div id="skin-rows" class="skin-rows"></div>
+            </div>
+            <div id="landing-legend" class="legend-line"></div>
+          </section>
+
+          <div class="menu-note">
+            <b>Movement:</b> W,A,S,D &nbsp; <b>Sprint:</b> Shift<br />
+            <b>Aim:</b> Mouse &nbsp; <b>Attack:</b> Left Mouse<br />
+            <b>Interact:</b> E &nbsp; <b>Vehicle:</b> F &nbsp; <b>Reload:</b> R<br />
+            <b>Drop gun:</b> G &nbsp; <b>Fists:</b> 5 or Q &nbsp; <b>Healers:</b> Z X C &nbsp; <b>Guide:</b> H
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ============ Drop selection ============ -->
+  <div id="drop-overlay" class="overlay hidden">
+    <div class="drop-card" id="drop-card" role="dialog" aria-modal="true" aria-labelledby="drop-title" tabindex="-1">
+      <header class="drop-head">
+        <div>
+          <h2 id="drop-title">Choose your drop spot</h2>
+          <p id="drop-sub">Click the island map, then lock in. The match starts as soon as every player is locked in.</p>
+        </div>
+        <div class="drop-timer"><span id="drop-timer-label">Match starts in</span><strong id="drop-timer">0:12</strong></div>
+      </header>
+      <div class="drop-map-wrap">
+        <canvas id="dropmap" width="520" height="520" tabindex="0" role="application" aria-label="Island map — click or use arrow keys or WASD to move the drop spot, Enter to lock in, R for random"></canvas>
+      </div>
+      <div class="drop-wait-row" id="drop-wait-row">
+        <label class="drop-wait" for="drop-wait-toggle">
+          <input id="drop-wait-toggle" type="checkbox" />
+          <span class="drop-wait-title">Wait for players</span>
+          <span class="drop-wait-hint">don't start a bot-only match when I'm alone</span>
+        </label>
+        <span class="drop-wait-status" id="drop-wait-status" role="status"></span>
+      </div>
+      <footer class="drop-foot">
+        <div class="drop-choice" id="drop-choice">No spot picked yet — a random spot works too. Keys: R random · Enter confirm.</div>
+        <div class="drop-buttons">
+          <button id="btn-drop-random" class="menu-button ghost" type="button">Random spot</button>
+          <button id="btn-drop-confirm" class="menu-button" type="button" disabled>Lock in drop spot</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ============ End of match ============ -->
+  <div id="end-overlay" class="overlay hidden">
+    <div class="end-card" id="end-card" role="dialog" aria-modal="true" aria-labelledby="end-title" aria-live="assertive" tabindex="-1">
+      <div class="end-sub" id="end-sub"></div>
+      <h2 id="end-title">VICTORY</h2>
+      <div class="end-bottom">
+        <div class="end-rank-wrap">
+          <div class="end-rank" id="end-rank">#1</div>
+          <div class="end-stats" id="end-stats"></div>
+        </div>
+        <div class="end-right">
+          <div class="end-next">Next match in <strong id="end-timer">0:07</strong></div>
+          <div class="end-buttons">
+            <button id="btn-end-lobby" class="end-button" type="button">Exit to Lobby</button>
+          </div>
+          <div class="end-progress" aria-hidden="true"><i id="end-progress"></i></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Skin picker ============ -->
+  <div id="skin-picker-overlay" class="overlay hidden">
+    <div class="skin-picker-card" id="skin-picker-card" role="dialog" aria-modal="true" aria-labelledby="skin-picker-title" tabindex="-1">
+      <header class="skin-picker-head">
+        <h2 id="skin-picker-title">Select</h2>
+        <button id="btn-skin-picker-close" class="icon-btn dark" type="button" aria-label="Close picker">✕</button>
+      </header>
+      <div id="skin-picker-grid" class="skin-picker-grid"></div>
+    </div>
+  </div>
+
+  <!-- ============ Field guide ============ -->
+  <div id="help-overlay" class="overlay hidden">
+    <div class="help-card" id="help-card" role="dialog" aria-modal="true" aria-labelledby="help-title" tabindex="-1">
+      <header class="help-head">
+        <h2 id="help-title">Field guide</h2>
+        <button id="btn-help-close" class="icon-btn dark" type="button" aria-label="Close help">✕</button>
+      </header>
+      <div class="help-body" id="help-body" tabindex="-1">
+        <p class="help-warn" role="note">The match keeps running while this guide is open — press <kbd>H</kbd> or <kbd>Esc</kbd> to close it.</p>
+        <section>
+          <h3>Controls</h3>
+          <dl class="keys">
+            <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move (in a vehicle: W/S throttle &amp; brake, A/D steer)</dd></div>
+            <div><dt><kbd>Shift</kbd></dt><dd>Sprint (drains stamina; can't shoot while sprinting)</dd></div>
+            <div><dt><kbd>Mouse</kbd> + <kbd>Left click</kbd></dt><dd>Aim &amp; shoot / punch (hold for auto-fire)</dd></div>
+            <div><dt><kbd>E</kbd></dt><dd>Pick up the nearest gun (or swap it into your active slot)</dd></div>
+            <div><dt><kbd>F</kbd></dt><dd>Enter or exit the nearest bike / jeep</dd></div>
+            <div><dt><kbd>R</kbd></dt><dd>Reload</dd></div>
+            <div><dt><kbd>G</kbd></dt><dd>Drop the selected gun — its magazine rounds are unloaded into storage, the gun lands empty in front of you pointing where you aim, and later slots shift back to fill the gap</dd></div>
+            <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> / wheel</dt><dd>Gun slots 1–4 (slot 4 needs a Bag)</dd></div>
+            <div><dt><kbd>5</kbd> / <kbd>Q</kbd></dt><dd>Fists — free melee: 28-damage jabs, heavy shove, slows the target; you can sprint while punching</dd></div>
+            <div><dt><kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd></dt><dd>Stim (+20) / Medkit (+40) / Regen drip (+50 over 5 s)</dd></div>
+            <div><dt><kbd>Esc</kbd></dt><dd>Leave to lobby (hold briefly while alive in a match — a tap cancels; otherwise instant)</dd></div>
+          </dl>
+        </section>
+        <section>
+          <h3>Survival tips</h3>
+          <ul>
+            <li><b>Clan tags:</b> type up to <b>5 letters/digits</b> in the left field of the landing bar — up to <b>4 players</b> with the same tag share a team (extra same-tag players stay solo), and your tag is locked in for that character. Teammates cannot hurt each other (bullets, punches and vehicles pass through), their blue dots are always shown on your minimap, and if every living player is on one team that team wins instantly. Names in-world and in feeds read <b>[TAG] Nickname</b>.</li>
+            <li><b>Loot:</b> ammo, healers, armor and the Bag are picked up automatically when you walk over them. Guns and vehicles need a key: <kbd>E</kbd> / <kbd>F</kbd>. Gun rarity: <b>Tier 1 · 60%</b> Glock-18, MP9, Nova · <b>Tier 2 · 30%</b> AK-47, Desert Eagle, P90 · <b>Tier 3 · 10%</b> M4A4, AWP (equal odds inside a tier; the military base always has at least one Tier 3 gun). Guns lie plain on the ground at the same size they are held, in a random direction — no glow, just thick outlines. Press <kbd>G</kbd> to drop the gun in hand: its magazine rounds are unloaded into ammo storage, the gun lands empty pointing along your aim, later slots shift back to fill the gap, and you switch to the slot before the dropped one (or fists if you dropped slot 1).</li>
+            <li><b>Weapon slots:</b> 3 gun slots by default; walking over a <b>Bag</b> unlocks a 4th (drops again on death). Owned guns show as white silhouette tiles bottom-left — select with <kbd>1</kbd>–<kbd>4</kbd>, fists with <kbd>5</kbd>/<kbd>Q</kbd>, or the mouse wheel. Ammo shows bottom-right (<b>N / M Ammo</b>): N loaded in the magazine, M stored in reserve (not counting the loaded rounds).</li>
+            <li><b>Fists:</b> always free on <kbd>5</kbd>/<kbd>Q</kbd> — 28 damage per jab every 0.32 s, a long wide swing (62 px reach) and a heavy shove that pushes enemies away. A punch <b>chills</b> the target: their feet move <b>80% slower</b> for 1.6 s, shown by a cyan ring around them. You can sprint while punching, so bare hands work for ambushes, finishing reloading or healing enemies, and shoving people off loot or out of the zone.</li>
+            <li><b>Vitals:</b> under every fighter floats their HP bar — green for you, red for everyone else, plus a steel-blue armor strip under it when armored. Your own bar sits a little lower than everyone else's, with a brown/orange ammo bar directly under it showing the rounds left in your magazine. Your health is never a panel: watch your own bars under your feet.</li>
+            <li><b>Aim cone &amp; bullets:</b> while holding a gun, a faint white cone follows your aim — its length is bullet range, its angle is weapon spread, and its outline gets thinner for faster bullets (1900–4000 px/s). Between-shots delay is <b>per gun in your slots</b>: fire an AWP, switch to another loaded gun and fire immediately, then switch back and wait only for that gun's own remaining cooldown. Newly picked-up guns are ready to fire, and dropping a gun moves each gun's cooldown with its slot. Slow-firing guns (Desert Eagle, Nova, AWP) show a yellow loading ring around the crosshair for the held slot's remaining cooldown. Every bullet is a flat yellow pill with an orange outline sized by the gun: high damage at short range is wide, low damage at long range is thin, and faster bullets are longer. Bullets are drawn on the same server timeline as enemy fighters, so a pill that visually reaches a body is a real hit; each fighter's hitbox matches their drawn body.</li>
+            <li><b>Armor:</b> three vest tiers — Light adds 25, Tactical adds 50, Heavy adds 100; all stack up to 100 armor. Armor soaks incoming damage point for point and only 10% of soaked damage reaches HP, but every armor point slows you by 0.2%.</li>
+            <li><b>Stamina:</b> the white bar at bottom-centre. Sprinting drains 20/s (5 s of continuous sprint); at 0 you are exhausted, the bar turns red and you walk until you release Shift and stamina recovers to 25 (regenerates 16/s).</li>
+            <li><b>Healers:</b> the three blue effect tiles above the stamina bar. Stim (<kbd>Z</kbd>, +20) and Medkit (<kbd>X</kbd>, +40) heal instantly after a short use animation; the Regen drip (<kbd>C</kbd>, +50 over 5 s) is consumed when you start it and <b>does not lock actions</b> — keep moving, sprinting, shooting, reloading, healing and driving while it ticks. Player, bullet or vehicle damage interrupts stim/medkit casts and the regen drip (storm chip does not).</li>
+            <li><b>Map:</b> a compact 6000 × 6000 island split into four corner biomes along the roads — snowy top-left, orange autumn top-right, flowery valley bottom-left, and yellow desert bottom-right (with the walled military base). Each biome has two big tree types with huge canopies and tiny trunk hitboxes (players can partly hide under), one smaller solid prop (rock or cactus), and four local decorations. Crossroads run through the centre with the city around them; the eight big city houses hold extra gun-capable spots and healing; the military base holds ammo, heavy armor and always at least one M4A4 or AWP; 0–2 loot buildings sit at each road end. Trees always draw over fighters; rocks and cacti draw under. The minimap top-left shows buildings as white houses and the safe square in red.</li>
+            <li><b>Vehicles:</b> bikes are fast; jeeps are big open-top single-seat cars (1.5× larger, 216 × 144 px) with the driver sitting in the centre at full player size. Driving is client-predicted for smooth high-refresh motion; vehicle hitboxes follow the drawn bodies, so bumper and flank hits count, and bullets that hit an occupied vehicle hit its driver. Running over foot players knocks them back and deals 2× speed-scaled damage. You cannot shoot or loot while driving, parked vehicles stay where you leave them, and players always render above vehicles.</li>
+            <li><b>Drop &amp; storm:</b> the match starts the moment every player locks in a spot. <b>Wait for players</b> on the drop screen (on by default) pauses the lobby countdown and won't start a bot-only match while you are the only human; uncheck it to play solo with bots. You can still drop in during the first 20 seconds (and reconnect to your character for 12 seconds after a network drop). The storm is a <b>square</b>: outside the safe square the world is tinted red; the white dashed square is the next safe zone.</li>
+            <li><b>Skip bots:</b> if every remaining fighter is a bot, a Skip button appears for real players. It passes once more than half of the real players in the room vote for it.</li>
+            <li>Kills and wins are saved to your career in this browser. <kbd>Esc</kbd> returns to the lobby instantly from menus or spectating; while alive in a live match, hold it briefly to leave (which suicides your character).</li>
+          </ul>
+        </section>
+        <section>
+          <h3>Guns</h3>
+          <table class="gun-table" id="gun-table">
+            <thead><tr><th>Weapon</th><th>Class</th><th>Damage</th><th>Ammo</th><th>Notes</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Connection problems ============ -->
+  <div id="conn-overlay" class="overlay hidden">
+    <div class="conn-card" id="conn-card" role="alertdialog" aria-modal="true" aria-labelledby="conn-title" aria-describedby="conn-text" tabindex="-1">
+      <h2 id="conn-title">Connection lost</h2>
+      <p id="conn-text">Trying to reconnect…</p>
+      <div class="conn-buttons">
+        <button id="btn-retry" class="menu-button" type="button">Reconnect now</button>
+        <button id="btn-leave" class="menu-button ghost hidden" type="button">Leave to menu</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/client/main.ts"></script>
+</body>
+</html>

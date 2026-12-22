@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, lint, unit tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+
+  integration:
+    name: Local Wrangler integration (smoke, duel, robustness)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Set a local admin secret
+        run: printf 'ADMIN_PASSWORD="ci-admin-secret"\n' > .dev.vars
+      - name: Start wrangler dev
+        run: |
+          ./node_modules/.bin/wrangler dev --port 8787 --ip 127.0.0.1 > /tmp/wrangler.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:8787/api/status > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/wrangler.log
+          exit 1
+      - run: bun run tests/smoke.ts http://127.0.0.1:8787 ci-smoke
+      - run: bun run tests/duel.ts http://127.0.0.1:8787
+      - run: bun run tests/robustness.ts http://127.0.0.1:8787
+      - name: Wrangler log on failure
+        if: failure()
+        run: cat /tmp/wrangler.log
+
+  e2e:
+    name: Playwright browser e2e (play)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright-core install --with-deps chromium
+      - run: bun run build
+      - name: Set a local admin secret
+        run: printf 'ADMIN_PASSWORD="ci-admin-secret"\n' > .dev.vars
+      - name: Start wrangler dev
+        run: |
+          ./node_modules/.bin/wrangler dev --port 8787 --ip 127.0.0.1 > /tmp/wrangler.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:8787/api/status > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/wrangler.log
+          exit 1
+      - name: Run play e2e (deterministic bot-free room)
+        run: bun run test:e2e
+      - name: Upload e2e screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-screenshots
+          path: /tmp/foes-royale-e2e
+          if-no-files-found: ignore
+      - name: Wrangler log on failure
+        if: failure()
+        run: cat /tmp/wrangler.log

@@ -1,0 +1,36 @@
+name: Prod probe
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # Set repository variable DEPLOY_URL when hosting elsewhere; falls back to this project's domain.
+      BASE: ${{ vars.DEPLOY_URL || 'https://foes.r0ma.top' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-version: 1.4.5
+      - name: Probe production status, assets and WebSocket upgrade
+        run: |
+          # Two attempts: one deploy blip should not page; two in a row fails the job
+          # (GitHub then emails the repository owner at zero cost).
+          for attempt in 1 2; do
+            if bun run tests/probe.ts; then
+              exit 0
+            fi
+            if [ "$attempt" = 1 ]; then sleep 15; fi
+          done
+          echo "::error::production probe failed twice in a row" >&2
+          exit 1

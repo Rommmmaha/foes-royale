@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "rules": {
+    "eslint/no-control-regex": "off",
+    "unicorn/no-new-array": "off",
+    "unicorn/no-useless-spread": "off",
+    "no-shadow": "error",
+    "unicorn/no-array-sort": "error",
+    "unicorn/prefer-add-event-listener": "error"
+  }
+}

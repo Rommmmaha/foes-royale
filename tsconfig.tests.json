@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["bun", "@cloudflare/workers-types"]
+  },
+  "include": [
+    "tests/**/*.ts",
+    "src/shared/**/*.ts",
+    "src/server/arena.ts",
+    "src/server/path.ts",
+    "src/client/fx.ts",
+    "worker-configuration.d.ts"
+  ],
+  "exclude": ["tests/client.test.ts"]
+}
